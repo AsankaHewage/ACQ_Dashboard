@@ -402,16 +402,17 @@ namespace ACQFundraisingDashboard
             return data;
         }
 
-        // Charity rows follow the daily toggle: this month, or the same day last month, through today.
-        // Revenue days use the combined daily total, including head office, minus charities that are not on the summary.
-        public static DailySummaryResult GetDailySummary(string supplier, string charity, string campaign, string range)
+        // Charity rows follow monthly (first of this month) or last 4 weeks. Revenue days use the combined daily total, including head office, minus charities that are not on the summary.
+        public static DailySummaryResult GetDailySummary(string supplier, string charity, string campaign, string view, string range)
         {
             var result = new DailySummaryResult();
             var end = DateTime.Today;
             var monthStart = new DateTime(end.Year, end.Month, 1);
             var chartStart = end.AddMonths(-1);
+            var last4Weeks = string.Equals(view, "last4weeks", StringComparison.OrdinalIgnoreCase);
             var wide = string.Equals(range, "30", StringComparison.OrdinalIgnoreCase);
-            var summaryStart = wide ? chartStart : monthStart;
+            var summaryStart = last4Weeks ? end.AddDays(-27) : (wide ? chartStart : monthStart);
+            if (last4Weeks) chartStart = summaryStart;
 
             charity = string.IsNullOrWhiteSpace(charity) ? "ALL" : charity;
             supplier = string.IsNullOrWhiteSpace(supplier) ? "ALL" : supplier;

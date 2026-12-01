@@ -35,6 +35,7 @@ function monthYearName(value) {
 var supplier = "ALL";
 var charity = "ALL";
 var campaign = "ALL";
+var dailyView = "monthly";
 var month = 0;
 var runSummary = function () {};
 var runRaisedChart = function () {};
@@ -232,6 +233,10 @@ $(function () {
 
     $("#campaignFilter").on("change", function () {
         campaign = selectedJoin(this);
+    });
+
+    $("#dailyViewFilter").on("change", function () {
+        dailyView = $(this).val() || "monthly";
     });
 
     function supplierColor(supplier) {
@@ -1228,6 +1233,7 @@ $(function () {
 
     function loadDaily() {
         var request = ++dailyRequest;
+        dailyView = $("#dailyViewFilter").val() || "monthly";
         clearDailyDrill();
         if (dailyRevenueChart) {
             dailyRevenueChart.destroy();
@@ -1235,14 +1241,15 @@ $(function () {
         }
         $("#dailyEmpty, #dailyDetail, #dailyRevenue").hide();
         $("#dailyLoading").show();
-        $("#dailyLoadingMessage").html("Fetching data for<br><strong>Supplier:</strong> " + supplier + "<br><strong>Charities:</strong> " + charity + "<br><strong>Campaigns:</strong> " + campaign);
+        $("#dailyLoadingMessage").html("Fetching data for<br><strong>Supplier:</strong> " + supplier + "<br><strong>Charities:</strong> " + charity + "<br><strong>Campaigns:</strong> " + campaign + "<br><strong>View:</strong> " + dailyView);
 
         $.ajax({
             url: dailyUrl,
-            data: { supplier: supplier, charity: charity, campaign: campaign, range: String($(".daily-range-bar .daily-range-btn.active").data("range") || "month") }
+            data: { supplier: supplier, charity: charity, campaign: campaign, view: dailyView }
         }).done(function (data) {
             if (request !== dailyRequest || !is_daily_view) return;
             $("#dailyLoading").hide();
+            $("#dailySummaryTitle").text(dailyView === "last4weeks" ? "Last 4 Weeks ACQ Summary" : "Current Month ACQ Summary");
             if (data) fillSummaryFilters(data);
             var rows = data && data.charities ? data.charities : [];
             var days = data && data.days ? data.days : [];

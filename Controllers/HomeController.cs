@@ -27,11 +27,11 @@ namespace ACQFundraisingDashboard.Controllers
             return Content(json, "application/json");
         }
 
-        // Charity rows follow the daily toggle. Revenue days run from today back through the same day last month, limited to those charities.
-        public ActionResult Daily(string supplier, string charity, string campaign, string range)
+        // Charity rows follow monthly or last 4 weeks. Revenue days run from today back through the same day last month, limited to those charities.
+        public ActionResult Daily(string supplier, string charity, string campaign, string view, string range)
         {
             var json = JsonConvert.SerializeObject(
-                DatabaseCon.GetDailySummary(supplier, charity, campaign, range),
+                DatabaseCon.GetDailySummary(supplier, charity, campaign, view, range),
                 new JsonSerializerSettings
                 {
                     ContractResolver = new CamelCasePropertyNamesContractResolver()
