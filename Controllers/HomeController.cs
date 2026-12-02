@@ -39,11 +39,11 @@ namespace ACQFundraisingDashboard.Controllers
             return Content(json, "application/json");
         }
 
-        // Today back through the same day last month for one charity, split by day, campaign, and fundraiser.
-        public ActionResult DailyDetail(string supplier, string charity, string campaign)
+        // One charity day breakdown for the selected Daily Activity view, split by day, campaign, and fundraiser.
+        public ActionResult DailyDetail(string supplier, string charity, string campaign, string view)
         {
             var json = JsonConvert.SerializeObject(
-                DatabaseCon.GetDailyDetail(supplier, charity, campaign),
+                DatabaseCon.GetDailyDetail(supplier, charity, campaign, view),
                 new JsonSerializerSettings
                 {
                     ContractResolver = new CamelCasePropertyNamesContractResolver()

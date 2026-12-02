@@ -25,12 +25,17 @@ namespace ACQFundraisingDashboard.Models
         [Newtonsoft.Json.JsonIgnore]
         public List<CampaignDaily> CampaignDaily { get; set; }
         [Newtonsoft.Json.JsonIgnore]
+        public List<CampaignCharityDaily> CampaignCharityDaily { get; set; }
+        [Newtonsoft.Json.JsonIgnore]
         public List<FundraiserDaily> FundraiserDaily { get; set; }
         // Charity channel totals and the combined day-by-day revenue. Not part of the summary JSON.
         [Newtonsoft.Json.JsonIgnore]
         public List<DailyCharityRow> CharitySummary { get; set; }
         [Newtonsoft.Json.JsonIgnore]
-        public List<RevenueDaily> RevenueDaily { get; set; } 
+        public List<RevenueDaily> RevenueDaily { get; set; }
+        // True when the procedure returned start_date/end_date (or Start/End) on the summary set.
+        [Newtonsoft.Json.JsonIgnore]
+        public bool HasResponseWindow { get; set; }
 
         // Starts every list empty so a missing result set is still safe to read.
         public DashboardData()
@@ -50,6 +55,7 @@ namespace ACQFundraisingDashboard.Models
             GenderDemographics = new List<GenderDemographics>();
             CharityDaily = new List<CharityDaily>();
             CampaignDaily = new List<CampaignDaily>();
+            CampaignCharityDaily = new List<CampaignCharityDaily>();
             FundraiserDaily = new List<FundraiserDaily>();
             CharitySummary = new List<DailyCharityRow>();
             RevenueDaily = new List<RevenueDaily>();
@@ -350,6 +356,8 @@ namespace ACQFundraisingDashboard.Models
     public class DailyCharityDetail
     {
         public string Charity { get; set; }
+        public DateTime Start { get; set; }
+        public DateTime End { get; set; }
         public List<DailyDayAmount> Days { get; set; }
         public List<DailyDayBreakdown> Campaigns { get; set; }
         public List<DailyDayBreakdown> Fundraisers { get; set; }
@@ -372,8 +380,11 @@ namespace ACQFundraisingDashboard.Models
     // Daily Activity payload: charity rows plus one point per day for the ACQ Revenue chart.
     public class DailySummaryResult
     {
+        public DateTime Start { get; set; }
+        public DateTime End { get; set; }
         public List<DailyCharityRow> Charities { get; set; }
         public List<DailyDayAmount> Days { get; set; }
+        public List<DailyDayBreakdown> Campaigns { get; set; }
         public List<AllCharities> AllCharities { get; set; }
         public List<AllSuppliers> AllSuppliers { get; set; }
         public List<AllCampaigns> AllCampaigns { get; set; }
@@ -382,6 +393,7 @@ namespace ACQFundraisingDashboard.Models
         {
             Charities = new List<DailyCharityRow>();
             Days = new List<DailyDayAmount>();
+            Campaigns = new List<DailyDayBreakdown>();
             AllCharities = new List<AllCharities>();
             AllSuppliers = new List<AllSuppliers>();
             AllCampaigns = new List<AllCampaigns>();
@@ -415,6 +427,17 @@ namespace ACQFundraisingDashboard.Models
         public int Total_donation_count { get; set; }
     }
 
+    // One charity + campaign on one pledge date from #Total_raised_by_campaign_with_charities_daily.
+    public class CampaignCharityDaily
+    {
+        public string Charity { get; set; }
+        public int ListNo { get; set; }
+        public string BankingProductType { get; set; }
+        public DateTime PledgeDate { get; set; }
+        public decimal Total_donation_amount { get; set; }
+        public int Total_donation_count { get; set; }
+    }
+
     // One fundraiser on one pledge date from #Top10_fr_table_daily.
     public class FundraiserDaily
     {
@@ -428,9 +451,12 @@ namespace ACQFundraisingDashboard.Models
     }
 
     // One campaign or fundraiser on one day. Supplier is set for fundraisers.
+    // Group is the charity name when nesting campaigns under charities.
     public class DailyDayBreakdown
     {
+        public string Group { get; set; }
         public string Name { get; set; }
+        public string Detail { get; set; }
         public string Supplier { get; set; }
         public string Day { get; set; }
         public int Donations { get; set; }

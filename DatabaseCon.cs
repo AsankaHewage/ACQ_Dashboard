@@ -84,6 +84,7 @@ namespace ACQFundraisingDashboard
                 using (var reader = command.ExecuteReader())
                 {
                     // 0 Summary: one totals row for the KPIs and client view.
+                    // Optional start_date/end_date on this set replace the request window for Last 4 Weeks tables.
                     while (reader.Read())
                     {
                         data.Summary.Add(new DashboardSummary
@@ -152,6 +153,7 @@ namespace ACQFundraisingDashboard
                             C1p_C1r_perc = ReadDecimal(reader, "C1p_C1r_perc"),
 
                         });
+                        ApplyResponseWindow(data, reader);
                     }
 
                     reader.NextResult();
@@ -306,7 +308,22 @@ namespace ACQFundraisingDashboard
                     // Daily sets, then Charity_Summary_Table and Total_raised_donation_daily. Absent sets are skipped.
                     while (reader.NextResult())
                     {
-                        if (HasColumn(reader, "PledgeDate") && HasColumn(reader, "Charity"))
+                        if (HasColumn(reader, "PledgeDate") && HasColumn(reader, "Charity") && HasColumn(reader, "ListNo"))
+                        {
+                            while (reader.Read())
+                            {
+                                data.CampaignCharityDaily.Add(new CampaignCharityDaily
+                                {
+                                    Charity = ReadString(reader, "Charity"),
+                                    ListNo = ReadInt(reader, "ListNo"),
+                                    BankingProductType = ReadString(reader, "BankingProductType"),
+                                    PledgeDate = ReadDateTime(reader, "PledgeDate"),
+                                    Total_donation_amount = ReadDecimal(reader, "Total_donation_amount"),
+                                    Total_donation_count = ReadInt(reader, "Total_donation_count")
+                                });
+                            }
+                        }
+                        else if (HasColumn(reader, "PledgeDate") && HasColumn(reader, "Charity"))
                         {
                             while (reader.Read())
                             {
@@ -402,17 +419,16 @@ namespace ACQFundraisingDashboard
             return data;
         }
 
-        // Charity rows follow monthly (first of this month) or last 4 weeks. Revenue days use the combined daily total, including head office, minus charities that are not on the summary.
+        // Monthly summary is the first of this month through today; Last 4 Weeks uses 28 days through today for both the summary and the revenue chart/tables.
         public static DailySummaryResult GetDailySummary(string supplier, string charity, string campaign, string view, string range)
         {
             var result = new DailySummaryResult();
             var end = DateTime.Today;
             var monthStart = new DateTime(end.Year, end.Month, 1);
-            var chartStart = end.AddMonths(-1);
             var last4Weeks = string.Equals(view, "last4weeks", StringComparison.OrdinalIgnoreCase);
+            var chartStart = DailyWindowStart(end, view);
             var wide = string.Equals(range, "30", StringComparison.OrdinalIgnoreCase);
-            var summaryStart = last4Weeks ? end.AddDays(-27) : (wide ? chartStart : monthStart);
-            if (last4Weeks) chartStart = summaryStart;
+            var summaryStart = last4Weeks ? chartStart : (wide ? chartStart : monthStart);
 
             charity = string.IsNullOrWhiteSpace(charity) ? "ALL" : charity;
             supplier = string.IsNullOrWhiteSpace(supplier) ? "ALL" : supplier;
@@ -444,8 +460,91 @@ namespace ACQFundraisingDashboard
             result.AllCharities = monthData.AllCharities;
             result.AllSuppliers = monthData.AllSuppliers;
             result.AllCampaigns = monthData.AllCampaigns;
-            result.Days = BuildRevenueDays(chartStart, end, RevenueForShownCharities(chartData.CharityDaily, chartData.RevenueDaily, result.Charities));
+            DateTime tableStart;
+            DateTime tableEnd;
+            if (last4Weeks)
+                ResolveResponseWindow(chartData, chartStart, end, out tableStart, out tableEnd);
+            else
+            {
+                tableStart = chartStart;
+                tableEnd = end;
+            }
+            result.Start = tableStart;
+            result.End = tableEnd;
+            result.Days = BuildRevenueDays(tableStart, tableEnd, RevenueForShownCharities(chartData.CharityDaily, chartData.RevenueDaily, result.Charities));
+            result.Campaigns = chartData.CampaignCharityDaily.Count > 0
+                ? BuildCampaignCharityDays(tableStart, tableEnd, chartData.CampaignCharityDaily, result.Charities)
+                : BuildCampaignDays(tableStart, tableEnd, chartData.CampaignDaily, result.Charities);
             return result;
+        }
+
+        // Campaign day rows from #Total_raised_by_campaign_with_charities_daily, grouped under charity.
+        static List<DailyDayBreakdown> BuildCampaignCharityDays(DateTime start, DateTime end, List<CampaignCharityDaily> source, List<DailyCharityRow> shown)
+        {
+            var shownNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var item in shown)
+            {
+                var name = (item.Charity ?? "").Trim();
+                if (name.Length > 0) shownNames.Add(name);
+            }
+
+            var days = new HashSet<string>(StringComparer.Ordinal);
+            var dayCount = (end.Date - start.Date).Days + 1;
+            for (var i = 0; i < dayCount; i++)
+                days.Add(end.AddDays(-i).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+
+            var rows = new List<DailyDayBreakdown>();
+            foreach (var row in source)
+            {
+                var charity = (row.Charity ?? "").Trim();
+                if (charity.Length == 0) continue;
+                if (shownNames.Count > 0 && !shownNames.Contains(charity)) continue;
+                var key = row.PledgeDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                if (!days.Contains(key)) continue;
+                var product = (row.BankingProductType ?? "").Trim();
+                rows.Add(new DailyDayBreakdown
+                {
+                    Group = charity,
+                    Name = product.Length == 0 ? "List " + row.ListNo : product + " (" + row.ListNo + ")",
+                    Day = key,
+                    Donations = row.Total_donation_count,
+                    Raised = row.Total_donation_amount
+                });
+            }
+            return rows;
+        }
+
+        // Campaign day rows from #Total_raised_by_campaign_daily for charities on the summary.
+        static List<DailyDayBreakdown> BuildCampaignDays(DateTime start, DateTime end, List<CampaignDaily> source, List<DailyCharityRow> shown)
+        {
+            var allowed = new HashSet<int>();
+            foreach (var charity in shown)
+            {
+                foreach (var item in charity.Campaigns)
+                    allowed.Add(item.ListNo);
+            }
+
+            var days = new HashSet<string>(StringComparer.Ordinal);
+            var dayCount = (end.Date - start.Date).Days + 1;
+            for (var i = 0; i < dayCount; i++)
+                days.Add(end.AddDays(-i).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+
+            var rows = new List<DailyDayBreakdown>();
+            foreach (var row in source)
+            {
+                if (allowed.Count > 0 && !allowed.Contains(row.ListNo)) continue;
+                var key = row.PledgeDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                if (!days.Contains(key)) continue;
+                var product = (row.BankingProductType ?? "").Trim();
+                rows.Add(new DailyDayBreakdown
+                {
+                    Name = product.Length == 0 ? "List " + row.ListNo : product + " (" + row.ListNo + ")",
+                    Day = key,
+                    Donations = row.Total_donation_count,
+                    Raised = row.Total_donation_amount
+                });
+            }
+            return rows;
         }
 
         // Combined daily totals include head-office web amounts. Remove charities that are not on the summary.
@@ -570,8 +669,71 @@ namespace ACQFundraisingDashboard
             public DailyCharityCampaign Campaign;
         }
 
-        // Same day last month through today for one charity, from the procedure's daily charity, campaign, and fundraiser results.
-        public static DailyCharityDetail GetDailyDetail(string supplier, string charity, string campaign)
+        // Request window for Daily Activity: last 4 weeks, or the same day last month through today.
+        static DateTime DailyWindowStart(DateTime end, string view)
+        {
+            if (string.Equals(view, "last4weeks", StringComparison.OrdinalIgnoreCase))
+                return end.AddDays(-27);
+            return end.AddMonths(-1);
+        }
+
+        // Prefer start_date/end_date returned by the procedure; otherwise use min/max PledgeDate from the daily sets.
+        static void ApplyResponseWindow(DashboardData data, SqlDataReader reader)
+        {
+            if (data.DatePicker.Count == 0) return;
+            var startName = HasColumn(reader, "start_date") ? "start_date"
+                : HasColumn(reader, "StartDate") ? "StartDate"
+                : HasColumn(reader, "Start") ? "Start" : "";
+            var endName = HasColumn(reader, "end_date") ? "end_date"
+                : HasColumn(reader, "EndDate") ? "EndDate"
+                : HasColumn(reader, "End") ? "End" : "";
+            if (startName.Length == 0 || endName.Length == 0) return;
+            var start = ReadDateTime(reader, startName).Date;
+            var end = ReadDateTime(reader, endName).Date;
+            if (start.Year < 1900 || end.Year < 1900 || end < start) return;
+            data.DatePicker[0].start_date = start;
+            data.DatePicker[0].end_date = end;
+            data.HasResponseWindow = true;
+        }
+
+        static void ResolveResponseWindow(DashboardData data, DateTime fallbackStart, DateTime fallbackEnd, out DateTime start, out DateTime end)
+        {
+            start = fallbackStart.Date;
+            end = fallbackEnd.Date;
+            if (data.HasResponseWindow && data.DatePicker.Count > 0)
+            {
+                var pick = data.DatePicker[0];
+                if (pick.start_date.Year >= 1900 && pick.end_date.Year >= 1900 && pick.end_date >= pick.start_date)
+                {
+                    start = pick.start_date.Date;
+                    end = pick.end_date.Date;
+                    return;
+                }
+            }
+
+            var min = DateTime.MaxValue;
+            var max = DateTime.MinValue;
+            var found = false;
+            Action<DateTime> take = delegate (DateTime value)
+            {
+                if (value.Year < 1900) return;
+                var day = value.Date;
+                if (day < min) min = day;
+                if (day > max) max = day;
+                found = true;
+            };
+            foreach (var row in data.RevenueDaily) take(row.PledgeDate);
+            foreach (var row in data.CharityDaily) take(row.PledgeDate);
+            foreach (var row in data.CampaignDaily) take(row.PledgeDate);
+            foreach (var row in data.CampaignCharityDaily) take(row.PledgeDate);
+            foreach (var row in data.FundraiserDaily) take(row.PledgeDate);
+            if (!found || max < min) return;
+            start = min;
+            end = max;
+        }
+
+        // One charity day breakdown for the selected Daily Activity view.
+        public static DailyCharityDetail GetDailyDetail(string supplier, string charity, string campaign, string view)
         {
             var detail = new DailyCharityDetail();
             charity = (charity ?? "").Trim();
@@ -581,8 +743,12 @@ namespace ACQFundraisingDashboard
             supplier = string.IsNullOrWhiteSpace(supplier) ? "ALL" : supplier;
             campaign = string.IsNullOrWhiteSpace(campaign) ? "ALL" : campaign;
             var end = DateTime.Today;
-            var start = end.AddMonths(-1);
+            var start = DailyWindowStart(end, view);
             var data = GetDashboard(start, end, charity, supplier, campaign);
+            if (string.Equals(view, "last4weeks", StringComparison.OrdinalIgnoreCase))
+                ResolveResponseWindow(data, start, end, out start, out end);
+            detail.Start = start;
+            detail.End = end;
             var days = new Dictionary<string, int>(StringComparer.Ordinal);
             var dayCount = (end.Date - start.Date).Days + 1;
 

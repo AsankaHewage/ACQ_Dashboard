@@ -142,12 +142,14 @@ body.is-daily main{ max-width:none; }
 #compareToField{ display:none; }
 .criteria.is-compare #periodField,
 .criteria.is-daily #periodField{ display:none; }
+#dailyViewField{ display:none; }
+.criteria.is-daily #dailyViewField{ display:block; }
 .criteria.is-compare #compareTypeField{ display:block; }
 .criteria.is-compare .filter-grid{
   grid-template-columns:minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) minmax(320px, 1.8fr) auto;
 }
 .criteria.is-daily .filter-grid{
-  grid-template-columns:repeat(3, minmax(0, 1fr)) auto;
+  grid-template-columns:repeat(4, minmax(0, 1fr)) auto;
 }
 .criteria.is-compare.is-custom #compareFromField,
 .criteria.is-compare.is-custom #compareToField{ display:block; }

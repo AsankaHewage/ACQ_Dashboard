@@ -544,8 +544,11 @@ div.dt-buttons .dt-button {
 #dailyRevenue{ margin-top:32px; }
 #dailyRevenue .compare-table-wrap{ display:none; }
 #dailyRevenue.is-table .chart-wrap,
-#dailyRevenue.is-table .chart-export-button-only{ display:none; }
-#dailyRevenue.is-table .compare-table-wrap{ display:block; }
+#dailyRevenue.is-campaigns .chart-wrap,
+#dailyRevenue.is-table .chart-export-button-only,
+#dailyRevenue.is-campaigns .chart-export-button-only{ display:none; }
+#dailyRevenue.is-table #dailyRevenueTableWrap,
+#dailyRevenue.is-campaigns #dailyRevenueCampaignWrap{ display:block; }
 #dailyDrill .panel{ margin-top:18px; }
 .daily-note{ margin:18px 0 0; color:var(--muted); font-size:12.5px; }
 #dailyCampaignDays th.total,
@@ -553,7 +556,9 @@ div.dt-buttons .dt-button {
 #dailyFundraiserDays th.total,
 #dailyFundraiserDays td.total,
 #dailyRevenueDays th.total,
-#dailyRevenueDays td.total{
+#dailyRevenueDays td.total,
+#dailyRevenueCampaignDays th.total,
+#dailyRevenueCampaignDays td.total{
   background-color:#1e6272 !important;
   color:var(--white);
   font-weight:700;
@@ -563,20 +568,27 @@ div.dt-buttons .dt-button {
 #dailyFundraiserDays th.month-start,
 #dailyFundraiserDays td.month-start,
 #dailyRevenueDays th.month-start,
-#dailyRevenueDays td.month-start{
+#dailyRevenueDays td.month-start,
+#dailyRevenueCampaignDays th.month-start,
+#dailyRevenueCampaignDays td.month-start{
   box-shadow:inset 2px 0 0 #f2f0ea;
 }
 #dailyCampaignDays thead th,
 #dailyFundraiserDays thead th,
-#dailyRevenueDays thead th{ vertical-align:bottom; }
+#dailyRevenueDays thead th,
+#dailyRevenueCampaignDays thead th{ vertical-align:bottom; }
 #dailyCampaignDays th.month-start,
 #dailyFundraiserDays th.month-start,
-#dailyRevenueDays th.month-start{ white-space:normal; }
-#dailyRevenueDays th.month-total{ white-space:normal; }
+#dailyRevenueDays th.month-start,
+#dailyRevenueCampaignDays th.month-start{ white-space:normal; }
+#dailyRevenueDays th.month-total,
+#dailyRevenueCampaignDays th.month-total{ white-space:normal; }
 #dailyRevenueDays th.month-total .month-mark,
+#dailyRevenueCampaignDays th.month-total .month-mark,
 #dailyCampaignDays th.month-start .month-mark,
 #dailyFundraiserDays th.month-start .month-mark,
-#dailyRevenueDays th.month-start .month-mark{
+#dailyRevenueDays th.month-start .month-mark,
+#dailyRevenueCampaignDays th.month-start .month-mark{
   display:block;
   margin-bottom:2px;
   color:var(--white);
@@ -584,6 +596,25 @@ div.dt-buttons .dt-button {
   font-weight:700;
   letter-spacing:0.04em;
   line-height:1.2;
+}
+#dailyRevenueCampaignDays td.charity-col{
+  font-weight:700;
+  color:var(--white);
+  vertical-align:top;
+}
+#dailyRevenueCampaignDays tr.charity-group td:first-child{
+  border-left:2px solid var(--teal);
+}
+#dailyRevenueCampaignDays tr.charity-group td:last-child{
+  border-right:2px solid var(--teal);
+}
+#dailyRevenueCampaignDays tr.charity-start td{
+  border-top:2px solid var(--teal);
+  padding-top:12px;
+}
+#dailyRevenueCampaignDays tr.charity-end td{
+  border-bottom:2px solid var(--teal) !important;
+  padding-bottom:12px;
 }
 table.datatable td.day-cell .stack small{ color:var(--muted); font-weight:500; }
 table.datatable td.day-cell.is-zero,
@@ -593,7 +624,9 @@ table.datatable td.day-cell.is-zero .stack small{ color:#6d6d66; }
 #dailyFundraiserDays td.total,
 #dailyFundraiserDays td.total .stack small,
 #dailyRevenueDays td.total,
-#dailyRevenueDays td.total .stack small{ color:var(--white); }
+#dailyRevenueDays td.total .stack small,
+#dailyRevenueCampaignDays td.total,
+#dailyRevenueCampaignDays td.total .stack small{ color:var(--white); }
 
 .empty{ text-align:center; color:var(--muted); padding:60px 20px; font-size:14px; }
 .spinner{
