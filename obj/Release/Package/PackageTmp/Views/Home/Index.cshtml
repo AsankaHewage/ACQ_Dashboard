@@ -10,7 +10,7 @@
     <link rel="icon" href="~/favicon.ico?v=dts" type="image/x-icon" />
     <link href="https://cdn.datatables.net/1.13.8/css/jquery.dataTables.min.css" rel="stylesheet" />
     <link href="https://cdn.datatables.net/buttons/2.4.2/css/buttons.dataTables.min.css" rel="stylesheet" />
-    <link href="~/Content/acq-dashboard.css?v=dailyview" rel="stylesheet" />
+    <link href="~/Content/acq-dashboard.css?v=weektotal" rel="stylesheet" />
 </head>
 <body class="is-daily">
     <header>
@@ -49,7 +49,10 @@
                     <span>View</span>
                     <select id="dailyViewFilter">
                         <option value="monthly" selected>Monthly</option>
-                        <option value="last4weeks">Last 4 Weeks</option>
+                        <option value="week0" disabled>Current Week</option>
+                        <option value="week1" disabled>Last Week 1</option>
+                        <option value="week2" disabled>Last Week 2</option>
+                        <option value="week3" disabled>Last Week 3</option>
                     </select>
                 </label>
                 <label class="filter-field" id="periodField">
@@ -152,13 +155,17 @@
                     <div class="daily-range" id="dailyRevenueView">
                         <button type="button" class="daily-range-btn active" data-revenue-view="chart">Chart</button>
                         <button type="button" class="daily-range-btn" data-revenue-view="table">Table</button>
+                        <button type="button" class="daily-range-btn" data-revenue-view="campaigns">Daily Totals by Campaign</button>
                     </div>
                 </div>
                 <div class="chart-wrap" style="height:280px;">
                     <canvas id="dailyRevenueChart" role="img" aria-label="Total donations and amount raised from today back through the same day last month"></canvas>
                 </div>
-                <div class="compare-table-wrap">
+                <div class="compare-table-wrap" id="dailyRevenueTableWrap">
                     <table class="datatable" id="dailyRevenueDays"></table>
+                </div>
+                <div class="compare-table-wrap" id="dailyRevenueCampaignWrap">
+                    <table class="datatable" id="dailyRevenueCampaignDays"></table>
                 </div>
             </div>
             <div id="dailyDrill" style="display:none;">
@@ -383,6 +390,6 @@
         var dailyUrl = '@Url.Action("Daily", "Home")';
         var dailyDetailUrl = '@Url.Action("DailyDetail", "Home")';
     </script>
-    <script src="~/Scripts/acq-dashboard.js?v=dailyview"></script>
+    <script src="~/Scripts/acq-dashboard.js?v=weektotal"></script>
 </body>
 </html>

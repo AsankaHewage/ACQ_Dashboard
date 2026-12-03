@@ -36,6 +36,9 @@ var supplier = "ALL";
 var charity = "ALL";
 var campaign = "ALL";
 var dailyView = "monthly";
+var dailyViewMode = "monthly";
+var dailyWeekStart = "";
+var dailyWeekEnd = "";
 var month = 0;
 var runSummary = function () {};
 var runRaisedChart = function () {};
@@ -236,7 +239,7 @@ $(function () {
     });
 
     $("#dailyViewFilter").on("change", function () {
-        dailyView = $(this).val() || "monthly";
+        syncDailyViewSelection();
     });
 
     function supplierColor(supplier) {
@@ -333,14 +336,16 @@ $(function () {
         if (buttonOnly) table.closest(".dataTables_wrapper").addClass("chart-export-button-only");
     }
 
-    function excelDayTable(selector, title, orderColumn) {
+    function excelDayTable(selector, title, orderColumn, options) {
+        options = options || {};
         if ($.fn.DataTable.isDataTable(selector)) $(selector).DataTable().destroy();
         var table = $(selector).DataTable({
-            paging: true,
-            pageLength: 10,
+            paging: options.paging !== false,
+            pageLength: options.pageLength || 10,
             lengthMenu: [[10, 20, 50, -1], [10, 20, 50, "All"]],
             searching: true,
             info: false,
+            ordering: options.ordering !== false,
             order: orderColumn == null ? [] : [[orderColumn, "desc"]],
             autoWidth: false,
             dom: "lBfrtp",
@@ -670,7 +675,7 @@ $(function () {
 
             var declined_rate = row.declined_rate;
             var declined_count = row.declined_count;
-
+        
             $("#clientTable tbody").append(
                 "<tr>"
                 + "<td>" + row.charity + "</td>"
@@ -756,6 +761,9 @@ $(function () {
     var dailyCharityChart = null;
     var dailyRevenueChart = null;
     var dailyRevenueTable = null;
+    var dailyRevenueCampaignTable = null;
+    var dailyRevenueCampaigns = [];
+    var dailyRevenueDays = [];
     var chartExportTables = {};
 
     function esc(value) {
@@ -1025,7 +1033,81 @@ $(function () {
         return next;
     }
 
+    function syncDailyViewSelection() {
+        var selected = $("#dailyViewFilter option:selected");
+        dailyViewMode = selected.val() || "monthly";
+        if (dailyViewMode === "monthly") {
+            dailyView = "monthly";
+            dailyWeekStart = "";
+            dailyWeekEnd = "";
+            return;
+        }
+        dailyView = "last4weeks";
+        dailyWeekStart = String(selected.data("start") || "").substring(0, 10);
+        dailyWeekEnd = String(selected.data("end") || "").substring(0, 10);
+    }
+
+    function dailyViewRequestData(extra) {
+        syncDailyViewSelection();
+        var data = $.extend({
+            supplier: supplier,
+            charity: charity,
+            campaign: campaign,
+            view: dailyView
+        }, extra || {});
+        if (dailyView === "last4weeks" && dailyWeekStart && dailyWeekEnd) {
+            data.start = dailyWeekStart;
+            data.end = dailyWeekEnd;
+        }
+        return data;
+    }
+
+    function dailyWeekLabel(mode) {
+        if (mode === "week0") return "Current Week";
+        if (mode === "week1") return "Last Week 1";
+        if (mode === "week2") return "Last Week 2";
+        if (mode === "week3") return "Last Week 3";
+        return "Monthly";
+    }
+
+    function fillWeekViewOptions(windows) {
+        if (!windows || !windows.length) return;
+        var labels = ["Current Week", "Last Week 1", "Last Week 2", "Last Week 3"];
+        var current = $("#dailyViewFilter").val() || "monthly";
+        var html = '<option value="monthly">Monthly</option>';
+        windows.slice(0, 4).forEach(function (week, index) {
+            var start = String(week.startDate || "").substring(0, 10);
+            var end = String(week.endDate || "").substring(0, 10);
+            if (!start || !end) return;
+            html += '<option value="week' + index + '" data-start="' + start + '" data-end="' + end + '">'
+                + labels[index] + " (" + dayLabel(start) + " – " + dayLabel(end) + ")</option>";
+        });
+        $("#dailyViewFilter").html(html);
+        if ($("#dailyViewFilter option[value='" + current + "']").length)
+            $("#dailyViewFilter").val(current);
+        else
+            $("#dailyViewFilter").val("monthly");
+        syncDailyViewSelection();
+    }
+
+    function dailyPeriodLabel() {
+        if (dailyViewMode === "monthly") return "Last 30 days";
+        return dailyWeekLabel(dailyViewMode);
+    }
+
+    function dailyPeriodNote() {
+        if (dailyViewMode === "monthly")
+            return "Donations, then amount raised, from today back through the same day last month.";
+        return "Donations, then amount raised, for " + dailyWeekLabel(dailyViewMode).toLowerCase() + ".";
+    }
+
+    function dailySummaryTitle() {
+        if (dailyViewMode === "monthly") return "Current Month ACQ Summary";
+        return dailyWeekLabel(dailyViewMode) + " ACQ Summary";
+    }
+
     function revenueTitle(rows) {
+        var period = dailyPeriodLabel();
         var shown = {};
         (rows || []).forEach(function (row) {
             shown[String(row.charity || "").toUpperCase()] = true;
@@ -1035,25 +1117,33 @@ $(function () {
             if (!this.value || this.value === "ALL") return;
             if (shown[String(this.value).toUpperCase()]) labels.push($(this).text());
         });
-        return labels.length ? "ACQ Revenue Last 30 days - " + labels.join(", ") : "ACQ Revenue Last 30 days";
+        return labels.length ? "ACQ Revenue " + period + " - " + labels.join(", ") : "ACQ Revenue " + period;
     }
 
     function drawDailyCharityChart(days, title) {
         dailyCharityChart = drawMoneyChart("dailyCharityChart", dailyCharityChart, title, days);
     }
 
-    function drawDailyRevenueChart(days, rows) {
+    function drawDailyRevenueChart(days, rows, campaigns) {
         var title = revenueTitle(rows);
         $("#dailyRevenueTitle").text(title);
+        dailyRevenueDays = days || [];
+        dailyRevenueCampaigns = campaigns || [];
         dailyRevenueChart = drawMoneyChart("dailyRevenueChart", dailyRevenueChart, title, days);
         if (dailyRevenueTable) {
             dailyRevenueTable.destroy();
             dailyRevenueTable = null;
         }
-        var revenueRows = (days || []).map(function (day) {
+        if (dailyRevenueCampaignTable) {
+            dailyRevenueCampaignTable.destroy();
+            dailyRevenueCampaignTable = null;
+        }
+        var revenueRows = dailyRevenueDays.map(function (day) {
             return { name: "ACQ Revenue", day: day.day, donations: day.donations, raised: day.raised };
         });
-        renderDayGrid("#dailyRevenueDays", "ACQ Revenue", revenueRows, days, false, true);
+        var weekly = dailyViewMode !== "monthly";
+        renderDayGrid("#dailyRevenueDays", "ACQ Revenue", revenueRows, dailyRevenueDays, false, !weekly, weekly);
+        renderCampaignCharityDayGrid("#dailyRevenueCampaignDays", dailyRevenueCampaigns, dailyRevenueDays, !weekly, weekly);
     }
 
     function showRevenueTable() {
@@ -1065,26 +1155,151 @@ $(function () {
         dailyRevenueTable = excelDayTable("#dailyRevenueDays", $("#dailyRevenueTitle").text(), 1);
     }
 
-    function renderDayGrid(selector, nameHeading, rows, days, withSupplier, withMonthTotal) {
-        var grouped = {};
-        (rows || []).forEach(function (row) {
-            if (!grouped[row.name]) grouped[row.name] = { name: row.name, supplier: row.supplier || "", days: {}, donations: 0, raised: 0 };
-            grouped[row.name].days[row.day] = row;
-            grouped[row.name].donations += row.donations;
-            grouped[row.name].raised += Number(row.raised) || 0;
-        });
+    function showRevenueCampaignTable() {
+        if ($.fn.DataTable.isDataTable("#dailyRevenueCampaignDays")) {
+            $("#dailyRevenueCampaignDays").DataTable().columns.adjust();
+            return;
+        }
+        if (!$("#dailyRevenueCampaignDays tbody tr").length) return;
+        // Keep server/group order: sorting by totals would split campaigns away from their charity.
+        dailyRevenueCampaignTable = excelDayTable(
+            "#dailyRevenueCampaignDays",
+            $("#dailyRevenueTitle").text() + " — Campaigns",
+            null,
+            { ordering: false, pageLength: 50 }
+        );
+    }
 
-        var names = Object.keys(grouped).sort(function (a, b) {
-            return grouped[b].raised - grouped[a].raised;
+    function setRevenueView(mode) {
+        $("#dailyRevenue").removeClass("is-table is-campaigns");
+        if (mode === "table") {
+            $("#dailyRevenue").addClass("is-table");
+            showRevenueTable();
+        } else if (mode === "campaigns") {
+            $("#dailyRevenue").addClass("is-campaigns");
+            showRevenueCampaignTable();
+        } else if (dailyRevenueChart) {
+            dailyRevenueChart.resize();
+        }
+    }
+
+    function dayGridHead(nameHeading, days, withSupplier, withMonthTotal, monthAt) {
+        var head = "<tr><th>" + nameHeading + "</th>";
+        if (withSupplier) head += "<th>Supplier</th>";
+        head += "<th class='num total'>" + (withMonthTotal ? "Grand Total" : "Total") + "</th>";
+        days.forEach(function (day, index) {
+            var month = monthAt[index];
+            if (withMonthTotal && (!index || month)) head += monthTotalHead(month || monthLabel(day.day), !!month);
+            var mark = month && !withMonthTotal;
+            head += "<th class='num" + (mark ? " month-start" : "") + "'>" + (mark ? "<span class='month-mark'>" + esc(month) + "</span>" : "") + dayLabel(day.day) + "</th>";
         });
-        var monthAt = {};
-        monthBreaks(days).forEach(function (item) { monthAt[item.index] = item.label; });
+        return head + "</tr>";
+    }
+
+    function dayGridMonthColumns(days, withMonthTotal, monthAt) {
         var monthColumns = withMonthTotal ? 1 : 0;
         if (withMonthTotal) {
             days.forEach(function (day, index) { if (monthAt[index]) monthColumns++; });
         }
-        var head = "<tr><th>" + nameHeading + "</th>";
-        if (withSupplier) head += "<th>Supplier</th>";
+        return monthColumns;
+    }
+
+    function dayGridBodyRow(item, days, withSupplier, withMonthTotal, monthAt, nameHtml, rowClass) {
+        var byMonth = monthSums(item, days);
+        var body = "<tr" + (rowClass ? " class='" + rowClass + "'" : "") + "><td>" + nameHtml + "</td>";
+        if (withSupplier) {
+            var label = item.supplier === "QUINN" ? "QDF" : (item.supplier || "Unknown");
+            var badge = item.supplier || "Unknown";
+            body += "<td><span class='agency-badge badge-" + esc(badge) + "'>" + esc(label) + "</span></td>";
+        }
+        body += dayCell(item.donations, item.raised, "total");
+        days.forEach(function (day, index) {
+            var month = monthAt[index];
+            if (withMonthTotal && (!index || month)) {
+                var sum = byMonth[String(day.day).substring(0, 7)] || { donations: 0, raised: 0 };
+                body += dayCell(sum.donations, sum.raised, "total month-total" + (month ? " month-start" : ""));
+            }
+            var cell = item.days[day.day];
+            body += dayCell(cell ? cell.donations : 0, cell ? cell.raised : 0, month && !withMonthTotal ? "month-start" : "");
+        });
+        return body + "</tr>";
+    }
+
+    function sumDayItems(items, days) {
+        var total = { donations: 0, raised: 0, days: {} };
+        (items || []).forEach(function (item) {
+            total.donations += item.donations || 0;
+            total.raised += Number(item.raised) || 0;
+            (days || []).forEach(function (day) {
+                var cell = item.days && item.days[day.day];
+                if (!cell) return;
+                if (!total.days[day.day]) total.days[day.day] = { donations: 0, raised: 0 };
+                total.days[day.day].donations += cell.donations || 0;
+                total.days[day.day].raised += Number(cell.raised) || 0;
+            });
+        });
+        return total;
+    }
+
+    function dayGridTotalRow(item, days, leadingHtml, withMonthTotal, monthAt) {
+        var byMonth = monthSums(item, days);
+        var row = "<tr class='grand-total-row'>" + leadingHtml;
+        row += dayCell(item.donations, item.raised, "total");
+        days.forEach(function (day, index) {
+            var month = monthAt[index];
+            if (withMonthTotal && (!index || month)) {
+                var sum = byMonth[String(day.day).substring(0, 7)] || { donations: 0, raised: 0 };
+                row += dayCell(sum.donations, sum.raised, "total month-total" + (month ? " month-start" : ""));
+            }
+            var cell = item.days[day.day];
+            row += dayCell(cell ? cell.donations : 0, cell ? cell.raised : 0, "total" + (month && !withMonthTotal ? " month-start" : ""));
+        });
+        return row + "</tr>";
+    }
+
+    function groupDayRows(rows) {
+        var grouped = {};
+        (rows || []).forEach(function (row) {
+            var key = row.group ? (row.group + "\0" + row.name) : row.name;
+            if (!grouped[key]) {
+                grouped[key] = { name: row.name, group: row.group || "", supplier: row.supplier || "", days: {}, donations: 0, raised: 0 };
+            }
+            grouped[key].days[row.day] = row;
+            grouped[key].donations += row.donations;
+            grouped[key].raised += Number(row.raised) || 0;
+        });
+        return grouped;
+    }
+
+    function renderCampaignCharityDayGrid(selector, rows, days, withMonthTotal, withTotalRow) {
+        var hasGroup = (rows || []).some(function (row) { return row.group; });
+        if (!hasGroup) {
+            renderDayGrid(selector, "Campaign", rows, days, false, withMonthTotal, withTotalRow);
+            return;
+        }
+
+        var byCampaign = groupDayRows(rows);
+        var byCharity = {};
+        Object.keys(byCampaign).forEach(function (name) {
+            var item = byCampaign[name];
+            var charity = item.group || "Unknown";
+            if (!byCharity[charity]) byCharity[charity] = { name: charity, raised: 0, campaigns: [] };
+            byCharity[charity].raised += item.raised;
+            byCharity[charity].campaigns.push(item);
+        });
+
+        var charities = Object.keys(byCharity).sort(function (a, b) {
+            return byCharity[b].raised - byCharity[a].raised;
+        });
+        charities.forEach(function (charity) {
+            byCharity[charity].campaigns.sort(function (a, b) { return b.raised - a.raised; });
+        });
+
+        var monthAt = {};
+        monthBreaks(days).forEach(function (item) { monthAt[item.index] = item.label; });
+        var monthColumns = dayGridMonthColumns(days, withMonthTotal, monthAt);
+        var colCount = days.length + monthColumns + 3;
+        var head = "<tr><th>Charity</th><th>Campaign</th>";
         head += "<th class='num total'>" + (withMonthTotal ? "Grand Total" : "Total") + "</th>";
         days.forEach(function (day, index) {
             var month = monthAt[index];
@@ -1095,31 +1310,74 @@ $(function () {
         head += "</tr>";
 
         var body = "";
+        var flatCampaigns = [];
+        if (!charities.length) {
+            body = "<tr><td colspan='" + colCount + "'>No donations from today back through the same day last month.</td></tr>";
+        }
+        charities.forEach(function (charity) {
+            var campaigns = byCharity[charity].campaigns;
+            var last = campaigns.length - 1;
+            campaigns.forEach(function (item, index) {
+                flatCampaigns.push(item);
+                var byMonth = monthSums(item, days);
+                var rowClass = "campaign-child charity-group";
+                if (index === 0) rowClass += " charity-start";
+                if (index === last) rowClass += " charity-end";
+                if (index === 0 && index === last) rowClass += " charity-single";
+                body += "<tr class='" + rowClass + "'>";
+                body += "<td class='charity-col'>" + (index === 0 ? esc(charity) : "") + "</td>";
+                body += "<td>" + esc(item.name) + "</td>";
+                body += dayCell(item.donations, item.raised, "total");
+                days.forEach(function (day, dayIndex) {
+                    var month = monthAt[dayIndex];
+                    if (withMonthTotal && (!dayIndex || month)) {
+                        var sum = byMonth[String(day.day).substring(0, 7)] || { donations: 0, raised: 0 };
+                        body += dayCell(sum.donations, sum.raised, "total month-total" + (month ? " month-start" : ""));
+                    }
+                    var cell = item.days[day.day];
+                    body += dayCell(cell ? cell.donations : 0, cell ? cell.raised : 0, month && !withMonthTotal ? "month-start" : "");
+                });
+                body += "</tr>";
+            });
+        });
+        var foot = "";
+        if (withTotalRow && flatCampaigns.length) {
+            foot = "<tfoot>" + dayGridTotalRow(
+                sumDayItems(flatCampaigns, days),
+                days,
+                "<td class='charity-col'>Grand Total</td><td></td>",
+                withMonthTotal,
+                monthAt
+            ) + "</tfoot>";
+        }
+        $(selector).html("<thead>" + head + "</thead><tbody>" + body + "</tbody>" + foot);
+    }
+
+    function renderDayGrid(selector, nameHeading, rows, days, withSupplier, withMonthTotal, withTotalRow) {
+        var grouped = groupDayRows(rows);
+        var names = Object.keys(grouped).sort(function (a, b) {
+            return grouped[b].raised - grouped[a].raised;
+        });
+        var monthAt = {};
+        monthBreaks(days).forEach(function (item) { monthAt[item.index] = item.label; });
+        var monthColumns = dayGridMonthColumns(days, withMonthTotal, monthAt);
+        var head = dayGridHead(nameHeading, days, withSupplier, withMonthTotal, monthAt);
+
+        var body = "";
         if (!names.length) {
             body = "<tr><td colspan='" + (days.length + monthColumns + (withSupplier ? 3 : 2)) + "'>No donations from today back through the same day last month.</td></tr>";
         }
-        names.forEach(function (name) {
-            var item = grouped[name];
-            var byMonth = monthSums(item, days);
-            body += "<tr><td>" + esc(item.name) + "</td>";
-            if (withSupplier) {
-                var label = item.supplier === "QUINN" ? "QDF" : (item.supplier || "Unknown");
-                var badge = item.supplier || "Unknown";
-                body += "<td><span class='agency-badge badge-" + esc(badge) + "'>" + esc(label) + "</span></td>";
-            }
-            body += dayCell(item.donations, item.raised, "total");
-            days.forEach(function (day, index) {
-                var month = monthAt[index];
-                if (withMonthTotal && (!index || month)) {
-                    var sum = byMonth[String(day.day).substring(0, 7)] || { donations: 0, raised: 0 };
-                    body += dayCell(sum.donations, sum.raised, "total month-total" + (month ? " month-start" : ""));
-                }
-                var cell = item.days[day.day];
-                body += dayCell(cell ? cell.donations : 0, cell ? cell.raised : 0, month && !withMonthTotal ? "month-start" : "");
-            });
-            body += "</tr>";
+        var items = names.map(function (name) { return grouped[name]; });
+        items.forEach(function (item) {
+            body += dayGridBodyRow(item, days, withSupplier, withMonthTotal, monthAt, esc(item.name));
         });
-        $(selector).html("<thead>" + head + "</thead><tbody>" + body + "</tbody>");
+        var foot = "";
+        if (withTotalRow && items.length) {
+            var leading = "<td>Grand Total</td>";
+            if (withSupplier) leading += "<td></td>";
+            foot = "<tfoot>" + dayGridTotalRow(sumDayItems(items, days), days, leading, withMonthTotal, monthAt) + "</tfoot>";
+        }
+        $(selector).html("<thead>" + head + "</thead><tbody>" + body + "</tbody>" + foot);
     }
 
     function monthLabel(iso) {
@@ -1159,20 +1417,22 @@ $(function () {
         $("#dailyRevenue").hide();
         $("#dailyDrill").show();
         $("#dailyDrillLoading").show();
-        $("#dailyDrillMessage").text("Loading each day from today back through the same day last month for " + charityName + "…");
+        var period = dailyPeriodLabel();
+        $("#dailyDrillMessage").text("Loading " + period.toLowerCase() + " for " + charityName + "…");
+        $(".daily-note").text(dailyPeriodNote());
         var drill = document.getElementById("dailyDrill");
         if (drill && drill.scrollIntoView) drill.scrollIntoView({ behavior: "smooth", block: "start" });
 
         $.ajax({
             url: dailyDetailUrl,
             dataType: "json",
-            data: { supplier: supplier, charity: charityName, campaign: campaign }
+            data: dailyViewRequestData({ charity: charityName })
         }).done(function (data) {
             if (request !== dailyDrillRequest || !is_daily_view) return;
             var days = data.days || [];
-            var charityTitle = "Fund Raised by Charity Last 30 days — " + charityName;
-            var campaignTitle = "Campaign Performance Last 30 days — " + charityName;
-            var fundraiserTitle = "Fundraiser Performance Last 30 days — " + charityName;
+            var charityTitle = "Fund Raised by Charity " + period + " — " + charityName;
+            var campaignTitle = "Campaign Performance " + period + " — " + charityName;
+            var fundraiserTitle = "Fundraiser Performance " + period + " — " + charityName;
             $("#dailyCharityTitle").text(charityTitle);
             $("#dailyCampaignTitle").text(campaignTitle);
             $("#dailyFundraiserTitle").text(fundraiserTitle);
@@ -1216,10 +1476,7 @@ $(function () {
         if ($(this).hasClass("active")) return;
         $("#dailyRevenueView .daily-range-btn").removeClass("active");
         $(this).addClass("active");
-        var tableMode = String($(this).data("revenueView")) === "table";
-        $("#dailyRevenue").toggleClass("is-table", tableMode);
-        if (tableMode) showRevenueTable();
-        else if (dailyRevenueChart) dailyRevenueChart.resize();
+        setRevenueView(String($(this).data("revenueView") || "chart"));
     });
 
     $(".daily-range-bar .daily-range-btn").on("click", function () {
@@ -1233,35 +1490,47 @@ $(function () {
 
     function loadDaily() {
         var request = ++dailyRequest;
-        dailyView = $("#dailyViewFilter").val() || "monthly";
+        syncDailyViewSelection();
         clearDailyDrill();
         if (dailyRevenueChart) {
             dailyRevenueChart.destroy();
             dailyRevenueChart = null;
         }
+        if (dailyRevenueTable) {
+            dailyRevenueTable.destroy();
+            dailyRevenueTable = null;
+        }
+        if (dailyRevenueCampaignTable) {
+            dailyRevenueCampaignTable.destroy();
+            dailyRevenueCampaignTable = null;
+        }
+        dailyRevenueDays = [];
+        dailyRevenueCampaigns = [];
         $("#dailyEmpty, #dailyDetail, #dailyRevenue").hide();
         $("#dailyLoading").show();
-        $("#dailyLoadingMessage").html("Fetching data for<br><strong>Supplier:</strong> " + supplier + "<br><strong>Charities:</strong> " + charity + "<br><strong>Campaigns:</strong> " + campaign + "<br><strong>View:</strong> " + dailyView);
+        $("#dailyLoadingMessage").html("Fetching data for<br><strong>Supplier:</strong> " + supplier + "<br><strong>Charities:</strong> " + charity + "<br><strong>Campaigns:</strong> " + campaign + "<br><strong>View:</strong> " + dailyWeekLabel(dailyViewMode));
 
         $.ajax({
             url: dailyUrl,
-            data: { supplier: supplier, charity: charity, campaign: campaign, view: dailyView }
+            data: dailyViewRequestData()
         }).done(function (data) {
             if (request !== dailyRequest || !is_daily_view) return;
             $("#dailyLoading").hide();
-            $("#dailySummaryTitle").text(dailyView === "last4weeks" ? "Last 4 Weeks ACQ Summary" : "Current Month ACQ Summary");
+            if (data && data.weekWindows) fillWeekViewOptions(data.weekWindows);
+            $("#dailySummaryTitle").text(dailySummaryTitle());
             if (data) fillSummaryFilters(data);
             var rows = data && data.charities ? data.charities : [];
             var days = data && data.days ? data.days : [];
+            var campaigns = data && data.campaigns ? data.campaigns : [];
             if (!rows.length) {
                 $("#dailyEmpty").show();
             } else {
                 fillDailyTable(rows);
                 $("#dailyDetail").show();
                 if (days.length) {
-                    drawDailyRevenueChart(days, rows);
+                    drawDailyRevenueChart(days, rows, campaigns);
                     $("#dailyRevenue").show();
-                    if ($("#dailyRevenue").hasClass("is-table")) showRevenueTable();
+                    setRevenueView(String($("#dailyRevenueView .daily-range-btn.active").data("revenueView") || "chart"));
                 }
             }
         }).fail(function () {
@@ -1439,8 +1708,8 @@ $(function () {
                         data: periods.map(function (period) { return period.avgGift; }),
                         borderColor: "#2c8a9e",
                         backgroundColor: "#2c8a9e",
-                        tension: 0.3,
-                        pointRadius: 4,
+                    tension: 0.3,
+                    pointRadius: 4,
                         yAxisID: "y"
                     },
                     {
