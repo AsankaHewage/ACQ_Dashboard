@@ -27,11 +27,11 @@ namespace ACQFundraisingDashboard.Controllers
             return Content(json, "application/json");
         }
 
-        // Charity rows follow monthly or last 4 weeks. Revenue days run from today back through the same day last month, limited to those charities.
-        public ActionResult Daily(string supplier, string charity, string campaign, string view, string range)
+        // Charity rows follow monthly or a selected week window. Week options send view=last4weeks with start/end.
+        public ActionResult Daily(string supplier, string charity, string campaign, string view, string range, string start, string end)
         {
             var json = JsonConvert.SerializeObject(
-                DatabaseCon.GetDailySummary(supplier, charity, campaign, view, range),
+                DatabaseCon.GetDailySummary(supplier, charity, campaign, view, range, ParseDate(start), ParseDate(end)),
                 new JsonSerializerSettings
                 {
                     ContractResolver = new CamelCasePropertyNamesContractResolver()
@@ -40,10 +40,10 @@ namespace ACQFundraisingDashboard.Controllers
         }
 
         // One charity day breakdown for the selected Daily Activity view, split by day, campaign, and fundraiser.
-        public ActionResult DailyDetail(string supplier, string charity, string campaign, string view)
+        public ActionResult DailyDetail(string supplier, string charity, string campaign, string view, string start, string end)
         {
             var json = JsonConvert.SerializeObject(
-                DatabaseCon.GetDailyDetail(supplier, charity, campaign, view),
+                DatabaseCon.GetDailyDetail(supplier, charity, campaign, view, ParseDate(start), ParseDate(end)),
                 new JsonSerializerSettings
                 {
                     ContractResolver = new CamelCasePropertyNamesContractResolver()

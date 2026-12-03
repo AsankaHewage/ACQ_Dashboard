@@ -44,14 +44,17 @@ namespace ACQFundraisingDashboard
                 end,
                 string.IsNullOrWhiteSpace(charity) ? "ALL" : charity,
                 string.IsNullOrWhiteSpace(supplier) ? "ALL" : supplier,
-                string.IsNullOrWhiteSpace(campaign) ? "ALL" : campaign);
+                string.IsNullOrWhiteSpace(campaign) ? "ALL" : campaign,
+                "monthly");
         }
 
         // Calls the procedure and reads the result sets in order.
-        public static DashboardData GetDashboard(DateTime startDate, DateTime endDate, string charity, string supplier, string campaign)
+        // view is monthly for calendar/month windows, or last4weeks for Current Week / Last Week 1-3.
+        public static DashboardData GetDashboard(DateTime startDate, DateTime endDate, string charity, string supplier, string campaign, string view = "monthly")
         {
             var data = new DashboardData();
             var connectionString = ConfigurationManager.ConnectionStrings["ACQFundraising_staging"].ConnectionString;
+            var viewValue = string.Equals(view, "last4weeks", StringComparison.OrdinalIgnoreCase) ? "last4weeks" : "monthly";
 
             using (var connection = new SqlConnection(connectionString))
 
@@ -69,6 +72,7 @@ namespace ACQFundraisingDashboard
                 command.Parameters.AddWithValue("@charity", charity ?? "ALL");
                 command.Parameters.AddWithValue("@supplier", supplier ?? "ALL");
                 command.Parameters.AddWithValue("@campaign", campaign ?? "ALL");
+                command.Parameters.AddWithValue("@view", viewValue);
 
 
                 connection.Open();
@@ -413,20 +417,57 @@ namespace ACQFundraisingDashboard
                                 });
                             }
                         }
+                        else if (!HasColumn(reader, "PledgeDate")
+                            && !HasColumn(reader, "Charity")
+                            && !HasColumn(reader, "ListNo")
+                            && !HasColumn(reader, "OperatorNo")
+                            && !HasColumn(reader, "Tot_Donation")
+                            && (HasColumn(reader, "Startdate") || HasColumn(reader, "StartDate") || HasColumn(reader, "start_date") || HasColumn(reader, "Start"))
+                            && (HasColumn(reader, "Enddate") || HasColumn(reader, "EndDate") || HasColumn(reader, "end_date") || HasColumn(reader, "End")))
+                        {
+                            var startName = HasColumn(reader, "Startdate") ? "Startdate"
+                                : HasColumn(reader, "StartDate") ? "StartDate"
+                                : HasColumn(reader, "start_date") ? "start_date" : "Start";
+                            var endName = HasColumn(reader, "Enddate") ? "Enddate"
+                                : HasColumn(reader, "EndDate") ? "EndDate"
+                                : HasColumn(reader, "end_date") ? "end_date" : "End";
+                            while (reader.Read())
+                            {
+                                var weekStart = ReadDateTime(reader, startName).Date;
+                                var weekEnd = ReadDateTime(reader, endName).Date;
+                                if (weekStart.Year < 1900 || weekEnd.Year < 1900 || weekEnd < weekStart) continue;
+                                data.WeekWindows.Add(new WeekWindow
+                                {
+                                    StartDate = weekStart,
+                                    EndDate = weekEnd
+                                });
+                            }
+                        }
                     }
                 }
             }
             return data;
         }
 
-        // Monthly summary is the first of this month through today; Last 4 Weeks uses 28 days through today for both the summary and the revenue chart/tables.
-        public static DailySummaryResult GetDailySummary(string supplier, string charity, string campaign, string view, string range)
+        // Monthly summary is the first of this month through today.
+        // Week options use view=last4weeks with an explicit start/end from the procedure's week windows.
+        public static DailySummaryResult GetDailySummary(string supplier, string charity, string campaign, string view, string range, DateTime? windowStart, DateTime? windowEnd)
         {
             var result = new DailySummaryResult();
             var end = DateTime.Today;
             var monthStart = new DateTime(end.Year, end.Month, 1);
             var last4Weeks = string.Equals(view, "last4weeks", StringComparison.OrdinalIgnoreCase);
-            var chartStart = DailyWindowStart(end, view);
+            var hasWindow = last4Weeks && windowStart.HasValue && windowEnd.HasValue
+                && windowStart.Value.Year >= 1900 && windowEnd.Value.Year >= 1900
+                && windowEnd.Value.Date >= windowStart.Value.Date;
+            DateTime chartStart;
+            if (hasWindow)
+            {
+                chartStart = windowStart.Value.Date;
+                end = windowEnd.Value.Date;
+            }
+            else
+                chartStart = DailyWindowStart(end, view);
             var wide = string.Equals(range, "30", StringComparison.OrdinalIgnoreCase);
             var summaryStart = last4Weeks ? chartStart : (wide ? chartStart : monthStart);
 
@@ -434,18 +475,19 @@ namespace ACQFundraisingDashboard
             supplier = string.IsNullOrWhiteSpace(supplier) ? "ALL" : supplier;
             campaign = string.IsNullOrWhiteSpace(campaign) ? "ALL" : campaign;
 
+            var spView = last4Weeks ? "last4weeks" : "monthly";
             DashboardData monthData = null;
             DashboardData chartData = null;
             if (summaryStart == chartStart)
             {
-                monthData = GetDashboard(summaryStart, end, charity, supplier, campaign);
+                monthData = GetDashboard(summaryStart, end, charity, supplier, campaign, spView);
                 chartData = monthData;
             }
             else
             {
                 Parallel.Invoke(
-                    delegate { monthData = GetDashboard(summaryStart, end, charity, supplier, campaign); },
-                    delegate { chartData = GetDashboard(chartStart, end, charity, supplier, campaign); });
+                    delegate { monthData = GetDashboard(summaryStart, end, charity, supplier, campaign, spView); },
+                    delegate { chartData = GetDashboard(chartStart, end, charity, supplier, campaign, spView); });
             }
 
             foreach (var item in monthData.CharitySummary)
@@ -455,14 +497,20 @@ namespace ACQFundraisingDashboard
             }
 
             if (result.Charities.Count > 0)
-                FillCampaignTotals(result.Charities, summaryStart, end, supplier, campaign);
+                FillCampaignTotals(result.Charities, summaryStart, end, supplier, campaign, spView);
             result.Charities.Sort(delegate (DailyCharityRow left, DailyCharityRow right) { return right.Raised.CompareTo(left.Raised); });
             result.AllCharities = monthData.AllCharities;
             result.AllSuppliers = monthData.AllSuppliers;
             result.AllCampaigns = monthData.AllCampaigns;
+            result.WeekWindows = chartData.WeekWindows.Count > 0 ? chartData.WeekWindows : monthData.WeekWindows;
             DateTime tableStart;
             DateTime tableEnd;
-            if (last4Weeks)
+            if (hasWindow)
+            {
+                tableStart = chartStart;
+                tableEnd = end;
+            }
+            else if (last4Weeks)
                 ResolveResponseWindow(chartData, chartStart, end, out tableStart, out tableEnd);
             else
             {
@@ -633,7 +681,7 @@ namespace ACQFundraisingDashboard
 
         // Channel columns exist only on the procedure summary, so each campaign is its own call.
         // A charity call that was already limited to that one campaign is reused.
-        static void FillCampaignTotals(List<DailyCharityRow> rows, DateTime start, DateTime end, string supplier, string campaign)
+        static void FillCampaignTotals(List<DailyCharityRow> rows, DateTime start, DateTime end, string supplier, string campaign, string view = "monthly")
         {
             var filteredList = 0;
             var filteredToOne = campaign.IndexOf(',') < 0
@@ -658,7 +706,7 @@ namespace ACQFundraisingDashboard
             Parallel.For(0, jobs.Count, i =>
             {
                 var job = jobs[i];
-                var data = GetDashboard(start, end, job.Charity, supplier, job.Campaign.ListNo.ToString(CultureInfo.InvariantCulture));
+                var data = GetDashboard(start, end, job.Charity, supplier, job.Campaign.ListNo.ToString(CultureInfo.InvariantCulture), view);
                 ApplyCampaignTotals(job.Campaign, data);
             });
         }
@@ -733,7 +781,7 @@ namespace ACQFundraisingDashboard
         }
 
         // One charity day breakdown for the selected Daily Activity view.
-        public static DailyCharityDetail GetDailyDetail(string supplier, string charity, string campaign, string view)
+        public static DailyCharityDetail GetDailyDetail(string supplier, string charity, string campaign, string view, DateTime? windowStart, DateTime? windowEnd)
         {
             var detail = new DailyCharityDetail();
             charity = (charity ?? "").Trim();
@@ -743,9 +791,20 @@ namespace ACQFundraisingDashboard
             supplier = string.IsNullOrWhiteSpace(supplier) ? "ALL" : supplier;
             campaign = string.IsNullOrWhiteSpace(campaign) ? "ALL" : campaign;
             var end = DateTime.Today;
-            var start = DailyWindowStart(end, view);
-            var data = GetDashboard(start, end, charity, supplier, campaign);
-            if (string.Equals(view, "last4weeks", StringComparison.OrdinalIgnoreCase))
+            var last4Weeks = string.Equals(view, "last4weeks", StringComparison.OrdinalIgnoreCase);
+            var hasWindow = last4Weeks && windowStart.HasValue && windowEnd.HasValue
+                && windowStart.Value.Year >= 1900 && windowEnd.Value.Year >= 1900
+                && windowEnd.Value.Date >= windowStart.Value.Date;
+            DateTime start;
+            if (hasWindow)
+            {
+                start = windowStart.Value.Date;
+                end = windowEnd.Value.Date;
+            }
+            else
+                start = DailyWindowStart(end, view);
+            var data = GetDashboard(start, end, charity, supplier, campaign, last4Weeks ? "last4weeks" : "monthly");
+            if (!hasWindow && last4Weeks)
                 ResolveResponseWindow(data, start, end, out start, out end);
             detail.Start = start;
             detail.End = end;

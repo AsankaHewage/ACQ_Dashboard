@@ -33,6 +33,9 @@ namespace ACQFundraisingDashboard.Models
         public List<DailyCharityRow> CharitySummary { get; set; }
         [Newtonsoft.Json.JsonIgnore]
         public List<RevenueDaily> RevenueDaily { get; set; }
+        // Last procedure set: Current Week + Last Week 1/2/3 windows for the Daily Activity View filter.
+        [Newtonsoft.Json.JsonIgnore]
+        public List<WeekWindow> WeekWindows { get; set; }
         // True when the procedure returned start_date/end_date (or Start/End) on the summary set.
         [Newtonsoft.Json.JsonIgnore]
         public bool HasResponseWindow { get; set; }
@@ -59,7 +62,15 @@ namespace ACQFundraisingDashboard.Models
             FundraiserDaily = new List<FundraiserDaily>();
             CharitySummary = new List<DailyCharityRow>();
             RevenueDaily = new List<RevenueDaily>();
+            WeekWindows = new List<WeekWindow>();
         }
+    }
+
+    // One week bucket from the procedure's last result set (Current Week, Last Week 1/2/3).
+    public class WeekWindow
+    {
+        public DateTime StartDate { get; set; }
+        public DateTime EndDate { get; set; }
     }
 
     public class DatePickerRange
@@ -385,6 +396,7 @@ namespace ACQFundraisingDashboard.Models
         public List<DailyCharityRow> Charities { get; set; }
         public List<DailyDayAmount> Days { get; set; }
         public List<DailyDayBreakdown> Campaigns { get; set; }
+        public List<WeekWindow> WeekWindows { get; set; }
         public List<AllCharities> AllCharities { get; set; }
         public List<AllSuppliers> AllSuppliers { get; set; }
         public List<AllCampaigns> AllCampaigns { get; set; }
@@ -394,6 +406,7 @@ namespace ACQFundraisingDashboard.Models
             Charities = new List<DailyCharityRow>();
             Days = new List<DailyDayAmount>();
             Campaigns = new List<DailyDayBreakdown>();
+            WeekWindows = new List<WeekWindow>();
             AllCharities = new List<AllCharities>();
             AllSuppliers = new List<AllSuppliers>();
             AllCampaigns = new List<AllCampaigns>();

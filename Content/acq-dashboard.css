@@ -616,6 +616,17 @@ div.dt-buttons .dt-button {
   border-bottom:2px solid var(--teal) !important;
   padding-bottom:12px;
 }
+#dailyRevenueDays tfoot tr.grand-total-row td,
+#dailyRevenueCampaignDays tfoot tr.grand-total-row td{
+  background-color:#1e6272 !important;
+  color:var(--white) !important;
+  font-weight:700;
+  border-top:2px solid #2a7484;
+}
+#dailyRevenueDays tfoot tr.grand-total-row td .stack small,
+#dailyRevenueCampaignDays tfoot tr.grand-total-row td .stack small{
+  color:var(--white) !important;
+}
 table.datatable td.day-cell .stack small{ color:var(--muted); font-weight:500; }
 table.datatable td.day-cell.is-zero,
 table.datatable td.day-cell.is-zero .stack small{ color:#6d6d66; }
